@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Sign in | Live Location</title>
+    <link rel="stylesheet" href="/auth.css" />
+  </head>
+  <body>
+    <main class="auth-shell">
+      <section class="auth-visual" aria-label="Live location map preview">
+        <svg
+          class="route-line"
+          viewBox="0 0 900 700"
+          fill="none"
+          aria-hidden="true"
+        >
+          <path
+            d="M110 520C210 360 330 420 410 282C510 110 640 150 770 82"
+            stroke="white"
+            stroke-width="5"
+            stroke-linecap="round"
+            stroke-dasharray="12 18"
+          />
+          <path
+            d="M155 612C280 490 360 548 486 420C602 302 682 330 820 206"
+            stroke="white"
+            stroke-width="3"
+            stroke-linecap="round"
+            opacity="0.6"
+          />
+        </svg>
+        <div class="visual-copy">
+          <h1>Track active users in realtime.</h1>
+          <p>
+            Sign in to share your current location and see authenticated users
+            as they move.
+          </p>
+        </div>
+      </section>
+
+      <section class="auth-panel">
+        <form class="auth-card" id="signin-form">
+          <div class="brand">
+            <div class="brand-mark">LL</div>
+            <span>Live Location</span>
+          </div>
+
+          <h2>Welcome back</h2>
+          <p>Use your account credentials to continue to the map dashboard.</p>
+
+          <button class="google-auth-button" type="button" id="google-signin">
+            <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
+              <path
+                d="M17.64 9.2c0-.637-.057-1.251-.164-1.84H9v3.481h4.844c-.209 1.125-.843 2.078-1.796 2.717v2.258h2.908c1.702-1.567 2.684-3.874 2.684-6.615z"
+                fill="#4285F4"
+              />
+              <path
+                d="M9.003 18c2.43 0 4.467-.806 5.956-2.184L12.05 13.56c-.806.54-1.836.86-3.047.86-2.344 0-4.328-1.584-5.036-3.711H.957v2.332C2.438 15.983 5.482 18 9.003 18z"
+                fill="#34A853"
+              />
+              <path
+                d="M3.964 10.712c-.18-.54-.282-1.117-.282-1.71 0-.593.102-1.17.282-1.71V4.96H.957C.347 6.175 0 7.55 0 9.002c0 1.452.348 2.827.957 4.042l3.007-2.332z"
+                fill="#FBBC05"
+              />
+              <path
+                d="M9.003 3.58c1.321 0 2.508.454 3.44 1.345l2.582-2.58C13.464.891 11.426 0 9.003 0 5.482 0 2.438 2.017.957 4.958L3.964 7.29c.708-2.127 2.692-3.71 5.036-3.71z"
+                fill="#EA4335"
+              />
+            </svg>
+            Continue with Google
+          </button>
+
+          <div class="auth-divider">
+            <span>or</span>
+          </div>
+
+          <div class="field">
+            <label for="email">Email</label>
+            <input
+              id="email"
+              name="email"
+              type="email"
+              autocomplete="email"
+              required
+            />
+          </div>
+
+          <div class="field">
+            <label for="password">Password</label>
+            <input
+              id="password"
+              name="password"
+              type="password"
+              autocomplete="current-password"
+              minlength="6"
+              required
+            />
+          </div>
+
+          <button class="primary-action" type="submit">Sign in</button>
+          <p class="form-error" id="error" role="alert"></p>
+          <p class="switch-auth">
+            New here? <a href="/signup.html">Create an account</a>
+          </p>
+        </form>
+      </section>
+    </main>
+
+    <script>
+      const form = document.querySelector("#signin-form");
+      const errorEl = document.querySelector("#error");
+      const googleSigninBtn = document.querySelector("#google-signin");
+
+      if (localStorage.getItem("token")) {
+        window.location.href = "/";
+      }
+
+      // Google Sign In Handler
+      googleSigninBtn.addEventListener("click", async () => {
+        errorEl.textContent = "";
+        try {
+          // Redirect to Google OAuth endpoint
+          window.location.href = "/auth/google";
+        } catch (error) {
+          errorEl.textContent = error.message;
+        }
+      });
+
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        errorEl.textContent = "";
+
+        try {
+          const response = await fetch("/auth/signin", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              email: form.email.value,
+              password: form.password.value,
+            }),
+          });
+          const data = await response.json();
+
+          if (!response.ok) {
+            throw new Error(data.message || "Unable to sign in.");
+          }
+
+          localStorage.setItem("token", data.token);
+          window.location.href = "/";
+        } catch (error) {
+          errorEl.textContent = error.message;
+        }
+      });
+    </script>
+  </body>
+</html>

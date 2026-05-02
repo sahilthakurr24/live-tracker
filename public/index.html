@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Live Location Dashboard</title>
+
+    <link
+      rel="stylesheet"
+      href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    />
+    <link rel="stylesheet" href="index.css" />
+  </head>
+
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark">LL</div>
+        <div>
+          <h1>Live Location</h1>
+          <p>Realtime user map</p>
+        </div>
+      </div>
+
+      <div class="session">
+        <span id="status">Dashboard preview</span>
+
+        <button class="location-button" id="locate">Use location</button>
+
+        <a class="signin-link" href="/signin.html">Sign in</a>
+        <button id="logout">Logout</button>
+      </div>
+    </header>
+
+    <div id="map"></div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="/socket.io/socket.io.js"></script>
+
+    <script>
+      const params = new URLSearchParams(window.location.search);
+      const urlToken = params.get("token");
+
+      if (urlToken) {
+        localStorage.setItem("token", urlToken);
+
+        // remove token from URL safely
+        window.history.replaceState(
+          {},
+          document.title,
+          window.location.pathname,
+        );
+      }
+
+      function getToken() {
+        return localStorage.getItem("token");
+      }
+
+      function redirectToSignIn() {
+        window.location.replace("/signin.html");
+      }
+
+      // dom
+
+      const statusEl = document.querySelector("#status");
+      const locateButton = document.querySelector("#locate");
+      const signInLink = document.querySelector(".signin-link");
+      const logoutButton = document.querySelector("#logout");
+
+      // state
+
+      const markersByUserId = new Map();
+      let socket = null;
+      let currentUser = null;
+      let currentLocationMarker = null;
+
+      // map
+
+      const map = L.map("map").setView([20.5937, 78.9629], 5);
+
+      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19,
+      }).addTo(map);
+
+      // helpers
+
+      function setStatus(message) {
+        statusEl.textContent = message;
+      }
+
+      function syncSessionControls() {
+        const isSignedIn = Boolean(currentUser);
+        signInLink.hidden = isSignedIn;
+        logoutButton.hidden = !isSignedIn;
+      }
+
+      // session
+
+      async function restoreSession() {
+        const token = getToken();
+
+        if (!token) {
+          syncSessionControls();
+          redirectToSignIn();
+          return false;
+        }
+
+        try {
+          const response = await fetch("/auth/me", {
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+          });
+
+          if (!response.ok) throw new Error();
+
+          const data = await response.json();
+          currentUser = data.user;
+
+          setStatus(`Signed in as ${currentUser.name}`);
+          syncSessionControls();
+
+          return true;
+        } catch {
+          localStorage.removeItem("token");
+          syncSessionControls();
+          redirectToSignIn();
+          return false;
+        }
+      }
+
+      // geolocation
+
+      function getUserCurrentLocation() {
+        return new Promise((resolve, reject) => {
+          if (!navigator.geolocation) {
+            return reject(new Error("Geolocation not supported"));
+          }
+
+          navigator.geolocation.getCurrentPosition(
+            (pos) => {
+              resolve({
+                latitude: pos.coords.latitude,
+                longitude: pos.coords.longitude,
+                accuracy: pos.coords.accuracy,
+              });
+            },
+            reject,
+            { enableHighAccuracy: true, timeout: 15000 },
+          );
+        });
+      }
+
+      //map render
+
+      function renderCurrentLocation(location) {
+        const latLng = [location.latitude, location.longitude];
+
+        if (currentLocationMarker) {
+          currentLocationMarker.setLatLng(latLng);
+        } else {
+          currentLocationMarker = L.marker(latLng)
+            .addTo(map)
+            .bindPopup("You are here");
+        }
+
+        map.setView(latLng, 14);
+      }
+
+      function renderLocation(location) {
+        const latLng = [location.latitude, location.longitude];
+        const marker = markersByUserId.get(location.userId);
+
+        if (marker) {
+          marker.setLatLng(latLng);
+          return;
+        }
+
+        markersByUserId.set(
+          location.userId,
+          L.marker(latLng).addTo(map).bindPopup(location.user.name),
+        );
+      }
+
+      // socket
+
+      function connectSocket() {
+        if (socket) socket.disconnect();
+        // sending token to establish socket connection
+        socket = io({
+          auth: {
+            token: getToken(),
+          },
+        });
+
+        socket.on("connect_error", (err) => {
+          setStatus(err.message);
+        });
+
+        socket.on("server:locations:sync", (locations) => {
+          locations.forEach(renderLocation);
+        });
+
+        socket.on("server:location:update", renderLocation);
+      }
+
+      // ---------------- LOCATION UPDATE ----------------
+
+      async function updateLocation() {
+        try {
+          if (!currentUser) return redirectToSignIn();
+
+          const location = await getUserCurrentLocation();
+
+          renderCurrentLocation(location);
+
+          setStatus(
+            `Signed in as ${currentUser.name} (${Math.round(
+              location.accuracy,
+            )}m)`,
+          );
+
+          if (socket?.connected) {
+            socket.emit("client:location:update", location);
+          }
+        } catch (err) {
+          setStatus(err.message || "Location failed");
+        }
+      }
+
+      // events
+
+      locateButton.addEventListener("click", updateLocation);
+
+      logoutButton.addEventListener("click", () => {
+        localStorage.removeItem("token");
+        currentUser = null;
+        socket?.disconnect();
+
+        setStatus("Logged out");
+        syncSessionControls();
+        redirectToSignIn();
+      });
+
+      // main function
+
+      async function main() {
+        syncSessionControls();
+
+        if (await restoreSession()) {
+          connectSocket();
+          updateLocation();
+          setInterval(updateLocation, 10000);
+        }
+      }
+
+      window.addEventListener("load", main);
+    </script>
+  </body>
+</html>
